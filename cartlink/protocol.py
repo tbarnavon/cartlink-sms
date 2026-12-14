@@ -37,8 +37,13 @@ FLASH_CHIPS = {
     (0xBF, 0xB7): ("SST 39SF040", 512),
     (0x01, 0x20): ("AMD 29F010", 128), (0x01, 0xA4): ("AMD 29F040", 512),
     (0x37, 0x86): ("AMIC A29040", 512), (0xC2, 0xA4): ("MX 29F040", 512),
-    (0xDA, 0x46): ("Winbond W29C040", 512),
+    (0xDA, 0x46): ("Winbond W29C040", 512), (0xDA, 0x45): ("Winbond W29C020", 256),
+    (0xDA, 0xC1): ("Winbond W29EE011", 128),
 }
+
+# What a chip stuck in "product ID" mode returns on every read (manufacturer, device, ...)
+def looks_like_id_mode(data, man, dev):
+    return len(data) >= 4 and data[0] == man and data[1] == dev and data[4:6] == bytes((man, dev))
 
 SIZE_CODES = {0xA: 8, 0xB: 16, 0xC: 32, 0xD: 48, 0xE: 64, 0xF: 128, 0x0: 256, 0x1: 512, 0x2: 1024}
 REGIONS = {3: "SMS Japon", 4: "SMS Export", 5: "GG Japon", 6: "GG Export", 7: "GG International"}
@@ -94,6 +99,30 @@ class Dumper:
         self.dev.write(EP_CMD_OUT, packet(CMD_FLASH_ID, 0))
         r = self.dev.read(EP_DATA_IN, 64)
         return r[0], r[1]
+
+    def prime_mapper(self):
+        """Puts the Sega mapper banks on pages 0 / 1 / 2.
+
+        The firmware sends the flash command cycles (5555, 2AAA, AAAA) through the
+        cartridge bus without setting the banks: 5555 needs page 1 in bank 1 and the
+        Winbond exit (AAAA) needs an even page in bank 2. After a dump, bank 2 is left
+        on the last page read, the Winbond never leaves ID mode and every command fails.
+        The firmware only writes a bank register when the page differs from the last
+        one written, so reading pages 0, 1, 2 in this order forces all three.
+        Requires wakeup(0) (Sega mapper)."""
+        for a in (0x0000, 0x4000, 0x8000):
+            self._stream(CMD_READ, a, a + 64)
+
+    def safe_flash_id(self):
+        """Flash ID with the banks primed, then checks the chip really left ID mode."""
+        self.prime_mapper()
+        man, dev = self.flash_id()
+        self.prime_mapper()
+        probe = self._stream(CMD_READ, 0, 64)
+        if chip_name(man, dev) and looks_like_id_mode(probe, man, dev):
+            raise USBError("la puce %s est restée en mode identification : éteins puis rallume le "
+                           "dumper (bouton) avec la cartouche dedans, puis recommence" % chip_name(man, dev))
+        return man, dev
 
     def _stream(self, cmd, start, end, progress=_noop, base=0, total=None):
         self.dev.write(EP_CMD_OUT, packet(cmd, 0, start, end))
@@ -190,8 +219,9 @@ def trim_mirrors(rom):
 # --- high-level operations (used by the GUI and the CLI) --------------------
 def op_info(mapper=0):
     with Dumper() as d:
+        d.wakeup(0)
+        man, dev = d.safe_flash_id()
         d.wakeup(mapper)
-        man, dev = d.flash_id()
         head = d.read_rom(0, 0x8000)
     return {"flash_id": (man, dev), "flash_name": chip_name(man, dev),
             "flash_kb": FLASH_CHIPS.get((man, dev), (None, None))[1], "header": header_info(head)}
@@ -207,7 +237,7 @@ def op_dump(mapper=0, size_kb=None, progress=_noop):
 def op_erase(log=print):
     with Dumper() as d:
         d.wakeup(0)
-        man, dev = d.flash_id()
+        man, dev = d.safe_flash_id()
         if not chip_name(man, dev):
             raise USBError("aucune flash compatible détectée (%02X %02X)" % (man, dev))
         log("Effacement de la %s..." % chip_name(man, dev))
@@ -219,7 +249,7 @@ def op_flash(data, progress=_noop, log=print):
     data = pad64(data)
     with Dumper() as d:
         d.wakeup(0)
-        man, dev = d.flash_id()
+        man, dev = d.safe_flash_id()
         chip = FLASH_CHIPS.get((man, dev))
         if not chip:
             raise USBError("aucune flash compatible détectée (%02X %02X) : est-ce une cartouche flash ?"
@@ -234,11 +264,18 @@ def op_flash(data, progress=_noop, log=print):
         if blank != b"\xff" * len(blank):
             raise USBError("la flash n'est pas vierge après effacement : rien n'a été écrit")
         log("Vérification de l'effacement OK")
-        d.flash_id()                  # the write routine needs the detected chip type
+        d.safe_flash_id()             # the write routine needs the detected chip type
         log("Écriture de %d Ko..." % (len(data) // 1024))
         d.write_flash(data, lambda a, b: progress(a, 2 * b))
+        # Page-write chips (Winbond W29C0x0) still program their last page for up
+        # to ~10 ms after the last byte: reading too early returns status bits.
+        time.sleep(0.2)
         log("Vérification...")
-        back = d.read_rom(0, len(data), lambda a, b: progress(b + a, 2 * b))
+        back = bytearray(d.read_rom(0, len(data), lambda a, b: progress(b + a, 2 * b)))
+        for p in range(0, len(data), 0x4000):          # one retry per mismatching page
+            if back[p:p + 0x4000] != data[p:p + 0x4000]:
+                time.sleep(0.05)
+                back[p:p + 0x4000] = d.read_rom(p, min(p + 0x4000, len(data)))
     bad = [p // 0x4000 for p in range(0, len(data), 0x4000) if back[p:p + 0x4000] != data[p:p + 0x4000]]
     if bad:
         raise USBError("vérification échouée sur les pages %s" % ", ".join(map(str, bad)))

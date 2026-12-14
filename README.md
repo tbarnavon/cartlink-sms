@@ -40,7 +40,12 @@ cartlink-cli sram-write save.sav
 ```
 
 Testé sur le matériel : dump 512 Ko en 1,4 s (checksum OK) ; flash 512 Ko sur
-SST 39SF040 : effacement 0,8 s, écriture ~8 s, vérification OK.
+SST 39SF040 : effacement 0,8 s, écriture ~8 s, vérification OK ; flash 512 Ko sur
+Winbond W29C040 : effacement 0,8 s, écriture ~12 s, vérification OK.
+
+Winbond W29C040 : si « Lire les infos » affiche une puce non reconnue (`5A 5A`) ou
+que le dump ne contient que `DA 46 DA 80...`, la puce est restée en mode
+identification : éteindre puis rallumer le dumper (bouton) suffit.
 Non testé sur le matériel : SRAM et mappers autres que Sega.
 
 ## Depuis les sources
