@@ -46,6 +46,7 @@ def main(argv=None):
     s.add_argument("--size", type=int, default=8, help="Ko (8, 16 ou 32)")
     s = sub.add_parser("sram-write", help="écrire la sauvegarde")
     s.add_argument("file")
+    sub.add_parser("install-driver", help="installer le pilote WinUSB du dumper (demande l'accès admin)")
     args = ap.parse_args(argv)
 
     try:
@@ -78,10 +79,13 @@ def main(argv=None):
             data = P.op_sram_dump(args.size, bar("sram"))
             open(args.file, "wb").write(data)
             print("Enregistré", args.file)
+        elif args.cmd == "install-driver":
+            from . import driver
+            print("Pilote :", driver.install_driver())
         elif args.cmd == "sram-write":
             P.op_sram_write(open(args.file, "rb").read(), bar("sram"))
             print("SRAM écrite et vérifiée")
-    except P.USBError as e:
+    except (P.USBError, OSError, RuntimeError) as e:
         raise SystemExit("Erreur : %s" % e)
 
 

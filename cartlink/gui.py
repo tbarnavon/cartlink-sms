@@ -9,6 +9,7 @@ from tkinter import filedialog, messagebox, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from . import __version__
+from . import driver
 from . import protocol as P
 
 SIZES = ["Auto", "32", "64", "128", "256", "512", "1024"]
@@ -24,7 +25,11 @@ class App(tk.Tk):
         self._t0 = 0
         self._build()
         self.after(50, self._poll)
-        self.after(200, self.refresh_status)
+        self.after(200, self._auto_refresh)
+
+    def _auto_refresh(self):
+        self.refresh_status()                 # skipped while an operation runs
+        self.after(2000, self._auto_refresh)
 
     # ---------------------------------------------------------------- UI
     def _build(self):
@@ -40,6 +45,8 @@ class App(tk.Tk):
         self.status_lbl = ttk.Label(top, text="Recherche du dumper...")
         self.status_lbl.pack(side="left", padx=4)
         ttk.Button(top, text="Actualiser", command=self.refresh_status).pack(side="right")
+        self.b_driver = ttk.Button(top, text="Installer le pilote", command=self.do_driver)
+        self.b_driver.pack(side="right", padx=4)
 
         # cartridge info
         box = ttk.LabelFrame(root, text="Cartouche", padding=6)
@@ -55,10 +62,6 @@ class App(tk.Tk):
         self.info_flash.grid(row=1, column=0, columnspan=3, sticky="w", padx=8)
         self.info_head = ttk.Label(box, text="En-tête : -")
         self.info_head.grid(row=2, column=0, columnspan=3, sticky="w", padx=8)
-        ttk.Label(box, foreground="#666",
-                  text="Game Gear : cartouche dans un adaptateur GG → SMS, mapper Sega "
-                       "(Codemasters pour Micro Machines, etc.)").grid(
-            row=3, column=0, columnspan=3, sticky="w", padx=8, pady=(4, 0))
         box.columnconfigure(2, weight=1)
 
         # ROM
@@ -100,7 +103,7 @@ class App(tk.Tk):
         self.log = ScrolledText(root, height=10, state="disabled", font=("Consolas", 9))
         self.log.pack(fill="both", expand=True, pady=(4, 0))
 
-        self.buttons = [self.b_info, self.b_dump, self.b_flash, self.b_erase, self.b_sram_r, self.b_sram_w]
+        self.buttons = [self.b_driver, self.b_info, self.b_dump, self.b_flash, self.b_erase, self.b_sram_r, self.b_sram_w]
 
     def write_log(self, msg):
         self.log.configure(state="normal")
@@ -177,9 +180,34 @@ class App(tk.Tk):
             ok = P.device_present()
         except Exception:  # noqa: BLE001
             ok = False
+        try:
+            has_driver = ok or driver.driver_installed()
+        except Exception:  # noqa: BLE001
+            has_driver = False
+        self.b_driver["text"] = "Réinstaller le pilote" if has_driver else "Installer le pilote"
         self.status_dot["fg"] = "#2a9d3a" if ok else "#c0392b"
-        self.status_lbl["text"] = ("Dumper connecté (SMSdumper v2)" if ok else
-                                   "Dumper non détecté : branche-le, allume-le, et installe le pilote WinUSB (Zadig)")
+        if ok:
+            self.status_lbl["text"] = "Dumper connecté (SMSdumper v2)"
+        elif has_driver:
+            self.status_lbl["text"] = "Dumper non détecté : branche-le et allume-le"
+        else:
+            self.status_lbl["text"] = "Pilote non installé : clique sur « Installer le pilote »"
+
+    def do_driver(self):
+        if not messagebox.askyesno(
+                "Installer le pilote",
+                "Installer le pilote WinUSB du dumper (USB 0483:5740) ?\n\n"
+                "Windows va demander l'autorisation administrateur. Comme Zadig, l'installation "
+                "crée un certificat local pour signer ce pilote (sa clé privée est détruite "
+                "aussitôt après)."):
+            return
+
+        def done(msg):
+            self.write_log("Pilote : " + msg)
+            messagebox.showinfo("CartLink SMS", "Pilote : %s.\n\nSi le dumper est branché, "
+                                "éteins-le et rallume-le." % msg)
+
+        self.run("Installation du pilote...", lambda p, log: driver.install_driver(log), done)
 
     def do_info(self):
         m = self.mapper_value()

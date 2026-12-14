@@ -14,8 +14,17 @@ désassemblant.
 ## Installation
 
 1. Télécharger les `.exe` dans les **Releases** (ou les *artifacts* du dernier build Actions).
-2. **Pilote, une seule fois** : brancher le dumper (câble USB-B, bouton d'alimentation allumé),
-   lancer [Zadig](https://zadig.akeo.ie), *Options → List All Devices*, choisir
+2. **Pilote, une seule fois** : dans `CartLink-SMS.exe`, bouton **« Installer le pilote »**
+   (ou `cartlink-cli install-driver`) puis accepter la demande administrateur de Windows.
+   Le dumper peut être branché ou non. L'état est détecté : le bouton devient
+   « Réinstaller le pilote » quand un pilote WinUSB est déjà présent (CartLink ou Zadig).
+
+   Comme Zadig, l'installation signe le pilote avec un certificat créé sur place (« CartLink
+   SMS - pilote WinUSB local », dans les autorités racines de la machine) dont la clé
+   privée est détruite aussitôt : il ne peut rien signer d'autre. Le pilote lui-même est
+   le WinUSB de Windows.
+
+   Alternative manuelle : [Zadig](https://zadig.akeo.ie), *Options → List All Devices*,
    **SMSdumper v2.dev** (`0483 5740`), pilote **WinUSB**, *Install Driver*.
 
 ## Utilisation
@@ -38,6 +47,7 @@ cartlink-cli flash jeu.sms
 cartlink-cli erase
 cartlink-cli sram-dump save.sav [--size 8]
 cartlink-cli sram-write save.sav
+cartlink-cli install-driver
 ```
 
 Testé sur le matériel : dump 512 Ko en 1,4 s (checksum OK) ; flash 512 Ko sur
