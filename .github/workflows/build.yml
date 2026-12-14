@@ -1,0 +1,51 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # needed to publish the release on tags
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Tests
+        run: |
+          python -m unittest -v
+          python -c "import cartlink.gui, cartlink.cli"
+          python -m cartlink --help
+
+      - name: Build GUI (CartLink-SMS.exe)
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name CartLink-SMS cartlink_gui.py
+
+      - name: Build CLI (cartlink-cli.exe)
+        run: pyinstaller --noconfirm --onefile --console --name cartlink-cli cartlink_cli.py
+
+      - name: Smoke test of the CLI exe
+        run: dist\cartlink-cli.exe --help
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CartLink-SMS-windows
+          path: dist/*.exe
+
+      - name: Publish release (tags v*)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.exe
+          generate_release_notes: true
