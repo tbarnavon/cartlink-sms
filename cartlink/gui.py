@@ -55,6 +55,10 @@ class App(tk.Tk):
         self.info_flash.grid(row=1, column=0, columnspan=3, sticky="w", padx=8)
         self.info_head = ttk.Label(box, text="En-tête : -")
         self.info_head.grid(row=2, column=0, columnspan=3, sticky="w", padx=8)
+        ttk.Label(box, foreground="#666",
+                  text="Game Gear : cartouche dans un adaptateur GG → SMS, mapper Sega "
+                       "(Codemasters pour Micro Machines, etc.)").grid(
+            row=3, column=0, columnspan=3, sticky="w", padx=8, pady=(4, 0))
         box.columnconfigure(2, weight=1)
 
         # ROM
@@ -198,32 +202,38 @@ class App(tk.Tk):
         self.write_log(self.info_head["text"])
 
     def do_dump(self):
-        path = filedialog.asksaveasfilename(title="Enregistrer la ROM", defaultextension=".sms",
-                                            filetypes=[("ROM Master System", "*.sms"), ("Tous", "*.*")])
-        if not path:
-            return
         m = self.mapper_value()
         size = None if self.size.get() == "Auto" else int(self.size.get())
 
-        def job(p, log):
-            rom = P.op_dump(m, size, p)
-            with open(path, "wb") as f:
-                f.write(rom)
-            return rom
-
         def done(rom):
             h = P.header_info(rom)
-            self.write_log("Enregistré : %s (%d Ko)" % (path, len(rom) // 1024))
+            ext = P.rom_extension(rom)
+            console = "Game Gear" if ext == ".gg" else "Master System"
+            self.write_log("Lu : %d Ko, jeu %s%s" % (len(rom) // 1024, console,
+                                                       "" if h else " (pas d'en-tête 'TMR SEGA')"))
+            path = filedialog.asksaveasfilename(
+                title="Enregistrer la ROM (%s)" % console, defaultextension=ext,
+                initialfile=("dump" + ext),
+                filetypes=[("ROM " + console, "*" + ext), ("ROM Master System / Game Gear", "*.sms *.gg"),
+                           ("Tous", "*.*")])
+            if not path:
+                self.write_log("Dump non enregistré.")
+                return
+            with open(path, "wb") as f:
+                f.write(rom)
+            self.write_log("Enregistré : %s" % path)
             self.write_log("SHA-1 : %s" % hashlib.sha1(rom).hexdigest())
             ok = P.checksum_ok(rom, h)
             if ok is not None:
-                self.write_log("Checksum de l'en-tête : %s" % ("OK" if ok else "DIFFÉRENT"))
+                self.write_log("Checksum de l'en-tête : %s" % ("OK" if ok else "DIFFÉRENT"
+                               + (" (normal pour certains jeux Game Gear japonais)" if ext == ".gg" else "")))
 
-        self.run("Dump de la ROM...", job, done)
+        self.run("Dump de la ROM...", lambda p, log: P.op_dump(m, size, p), done)
 
     def do_flash(self):
         path = filedialog.askopenfilename(title="Fichier à flasher",
-                                          filetypes=[("ROM Master System", "*.sms *.bin *.sg"), ("Tous", "*.*")])
+                                          filetypes=[("ROM Master System / Game Gear", "*.sms *.gg *.bin *.sg"),
+                                                     ("Tous", "*.*")])
         if not path:
             return
         data = open(path, "rb").read()

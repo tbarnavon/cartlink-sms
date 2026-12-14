@@ -1,6 +1,7 @@
 """CartLink SMS - command-line interface."""
 import argparse
 import hashlib
+import os
 import sys
 import time
 
@@ -31,8 +32,8 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("info", help="infos dumper / flash / en-tête")
     s.add_argument("--mapper", default="sega", choices=P.MAPPERS)
-    s = sub.add_parser("dump", help="dumper la ROM")
-    s.add_argument("file")
+    s = sub.add_parser("dump", help="dumper la ROM (Master System, ou Game Gear via adaptateur)")
+    s.add_argument("file", help="fichier de sortie ; sans extension, .sms ou .gg est ajouté selon le jeu")
     s.add_argument("--size", type=int, help="Ko (défaut : 512 puis suppression des miroirs)")
     s.add_argument("--mapper", default="sega", choices=P.MAPPERS)
     s = sub.add_parser("flash", help="effacer + écrire + vérifier (cartouches flash)")
@@ -58,8 +59,11 @@ def main(argv=None):
                                   if h else "pas de 'TMR SEGA'"))
         elif args.cmd == "dump":
             rom = P.op_dump(P.MAPPERS[args.mapper][0], args.size, bar("lecture"))
-            open(args.file, "wb").write(rom)
-            print("Enregistré %s (%d Ko)  sha1=%s" % (args.file, len(rom) // 1024, hashlib.sha1(rom).hexdigest()))
+            ext = P.rom_extension(rom)
+            path = args.file if os.path.splitext(args.file)[1] else args.file + ext
+            print("Jeu %s" % ("Game Gear" if ext == ".gg" else "Master System"))
+            open(path, "wb").write(rom)
+            print("Enregistré %s (%d Ko)  sha1=%s" % (path, len(rom) // 1024, hashlib.sha1(rom).hexdigest()))
             ok = P.checksum_ok(rom, P.header_info(rom))
             if ok is not None:
                 print("Checksum en-tête :", "OK" if ok else "DIFFÉRENT")

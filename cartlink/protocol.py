@@ -1,4 +1,5 @@
-"""USB protocol of the « SMSdumper v2 » firmware (ICHIGO Master System dumper board).
+"""USB protocol of the « SMSdumper v2 » firmware (ICHIGO Master System dumper board;
+Game Gear cartridges through a passive GG -> SMS slot adapter).
 
 Reverse-engineered from the board's STM32 firmware.
   64-byte command packets on EP 0x01, data IN on EP 0x82, data OUT on EP 0x02.
@@ -199,11 +200,28 @@ def header_info(rom):
 
 
 def checksum_ok(rom, h):
-    """Checks the header checksum when the declared size is a simple range."""
-    if not h or h["size_kb"] not in (8, 16, 32):
+    """Checks the header checksum the way the BIOS does: the declared size, without
+    the 16-byte header at 0x7FF0. None when it cannot be checked."""
+    if not h or not h["size_kb"] or h["offset"] != 0x7FF0:
         return None
-    end = min(h["size_kb"] * 1024, 0x7FF0)
-    return (sum(rom[:end]) & 0xFFFF) == h["checksum"]
+    size = h["size_kb"] * 1024
+    if len(rom) < size:
+        return None
+    if size <= 0x8000:
+        total = sum(rom[:size - 16])
+    else:
+        total = sum(rom[:0x7FF0]) + sum(rom[0x8000:size])
+    return (total & 0xFFFF) == h["checksum"]
+
+
+def is_game_gear(h):
+    """True when the header region code says Game Gear (5, 6, 7)."""
+    return bool(h) and h["region"].startswith("GG")
+
+
+def rom_extension(rom):
+    """.gg for a Game Gear game (header region 5-7), .sms otherwise."""
+    return ".gg" if is_game_gear(header_info(rom)) else ".sms"
 
 
 def trim_mirrors(rom):

@@ -2,6 +2,7 @@
 
 Logiciel de dump / flash pour le dumper de cartouches **Master System** d'ICHIGO
 (carte STM32 + 2×74HC273) équipé du firmware « SMSdumper v2 » (USB `0483:5740`).
+Les cartouches **Game Gear** se lisent aussi, avec un adaptateur GG → SMS (voir plus bas).
 
 Le firmware n'avait pas de logiciel PC publié : son protocole USB a été reconstruit en
 lisant le firmware du STM32 (via SWD, voir `tools/swd-firmware-reader`) puis en le
@@ -47,6 +48,27 @@ Winbond W29C040 : si « Lire les infos » affiche une puce non reconnue (`5A 5A`
 que le dump ne contient que `DA 46 DA 80...`, la puce est restée en mode
 identification : éteindre puis rallumer le dumper (bouton) suffit.
 Non testé sur le matériel : SRAM et mappers autres que Sega.
+
+## Game Gear
+
+Une cartouche Game Gear est électriquement une cartouche Master System (même bus Z80,
+même mapper Sega) : il suffit d'un adaptateur **passif** qui relie le connecteur GG au
+slot SMS du dumper, par exemple le PCB d'adaptateur GG → SMS de
+[raphnet](https://www.raphnet-tech.com/products/sms_cartridge_reader_programmer/index.php)
+ou celui de Charles MacDonald (voir les forums SMS Power!). Le firmware n'a pas de mode
+Game Gear dédié et n'en a pas besoin.
+
+- Mapper **Sega** pour presque tous les jeux, **Codemasters** pour les jeux Codemasters
+  (Micro Machines, etc.).
+- Le jeu est reconnu Game Gear par son en-tête (région 5, 6 ou 7) : le dump propose
+  alors l'extension `.gg` (la CLI l'ajoute si le nom de fichier n'a pas d'extension).
+- Le checksum de l'en-tête n'est pas vérifié par les Game Gear japonaises : un
+  « DIFFÉRENT » sur un jeu GG japonais n'indique pas forcément un mauvais dump ;
+  comparer le SHA-1 avec une base de données (No-Intro).
+- Flash : les cartouches GG flash (repro) se flashent comme les SMS si leur puce est
+  dans la liste reconnue.
+
+Non testé sur le matériel avec un adaptateur GG.
 
 ## Depuis les sources
 

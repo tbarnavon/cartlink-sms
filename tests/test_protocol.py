@@ -31,6 +31,24 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(h["size_kb"], 32)
         self.assertTrue(P.checksum_ok(rom, h))
 
+    def test_game_gear_header(self):
+        rom = bytearray(fake_rom())
+        rom[0x7FFF] = 0x7C                                    # region 7 = GG International
+        self.assertTrue(P.is_game_gear(P.header_info(bytes(rom))))
+        self.assertEqual(P.rom_extension(bytes(rom)), ".gg")
+        self.assertEqual(P.rom_extension(fake_rom()), ".sms")
+
+    def test_checksum_128k(self):
+        rom = bytearray(fake_rom()) + bytearray(range(256)) * 384   # 32 KB + 96 KB
+        chk = (sum(rom[:0x7FF0]) + sum(rom[0x8000:])) & 0xFFFF
+        struct.pack_into("<H", rom, 0x7FFA, chk)
+        rom[0x7FFF] = 0x6F                                    # GG Export, 128 KB
+        h = P.header_info(bytes(rom))
+        self.assertEqual(h["size_kb"], 128)
+        self.assertTrue(P.checksum_ok(bytes(rom), h))
+        rom[0x9000] ^= 1
+        self.assertFalse(P.checksum_ok(bytes(rom), h))
+
     def test_trim_mirrors(self):
         rom = fake_rom()
         self.assertEqual(P.trim_mirrors(rom * 16), rom)       # 512 KB of a mirrored 32 KB game
